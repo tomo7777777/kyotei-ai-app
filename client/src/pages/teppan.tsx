@@ -81,6 +81,8 @@ const honLine = (combos: string[]) => `（本線 ${combos.slice(0, HON).map(pret
 const kataLines = (combos: string[]) => [...groupForm(combos).map(formText), honLine(combos)];
 const kataText = (venue: string, rno: number, deadline: string | null, head: string, combos: string[]) => [`${venue}${rno}R（締切${deadline ?? "—"}）`, head, ...kataLines(combos)].join("\n");
 
+// 的中重視（10点）は画面とnote用コピーから外した（記録は裏で続けている）
+const SHOW_KATA = false;
 const pctI = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
 function noteText(data: TResp): string {
   const L: string[] = []; const hd = hdLabel(data.hd);
@@ -95,7 +97,7 @@ function noteText(data: TResp): string {
     for (const p of r.picks) L.push(pretty(p.combo));
     if (r.result?.trifecta) L.push(`結果 ${r.result.trifecta}${r.hit ? ` 的中 ${(r.result.trifectaPay ?? 0).toLocaleString()}円` : " 不的中"}`);
   }
-  if (k) {
+  if (k && SHOW_KATA) {
     L.push("", "━━━━━━━━━━", `◆的中重視（3連単${k.n}点）`, "━━━━━━━━━━");
     if (!kat.length) L.push("本日は対象レースがありません。");
     for (const r of kat) {
@@ -106,7 +108,7 @@ function noteText(data: TResp): string {
   const t = data.record.total; const kt = k?.record.total;
   L.push("", "━━━━━━━━━━", "◆これまでの成績（1点100円で計算）", "━━━━━━━━━━");
   L.push(`本命 ${data.record.from ? hdLabel(data.record.from) + "から " : ""}${t.hit}/${t.n}レース的中（${pctI(t.hit, t.n)}）回収率${pctI(t.ret, t.inv)}`);
-  if (k && kt) L.push(`的中重視 ${k.record.from ? hdLabel(k.record.from) + "から " : ""}${kt.hit}/${kt.n}レース的中（${pctI(kt.hit, kt.n)}）回収率${pctI(kt.ret, kt.inv)}`);
+  if (k && kt && SHOW_KATA) L.push(`的中重視 ${k.record.from ? hdLabel(k.record.from) + "から " : ""}${kt.hit}/${kt.n}レース的中（${pctI(kt.hit, kt.n)}）回収率${pctI(kt.ret, kt.inv)}`);
   L.push("", "※過去の成績は今後の的中や利益を約束するものではありません。舟券の購入はご自身の判断でお願いします。");
   return L.join("\n");
 }
@@ -322,17 +324,16 @@ export default function TeppanPage() {
           <div className="text-xs font-semibold text-primary">現在 無料公開中</div>
           <h1 className="mt-1 text-2xl font-bold leading-snug">本日の勝負レース</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            全国のレースをAIが分析し、自信のあるレースだけを出します。少ない点数で堅く取る「本命」、点数を増やして当てることを優先する「的中重視」、高配当を取りにいく「狙い」の3本立てです。予想は決めたあと変えず、外れも含めて全部の成績を載せています。
+            全国のレースをAIが分析し、自信のあるレースだけを出します。少ない点数で堅く取る「本命」と、高配当を取りにいく「狙い」の2本立てです。予想は決めたあと変えず、外れも含めて全部の成績を載せています。
           </p>
         </section>
 
-        <div className="grid grid-cols-3 gap-2 text-xs">
+        <div className="grid grid-cols-2 gap-2 text-xs">
           <a href="#honmei" onClick={(e) => { e.preventDefault(); document.getElementById("honmei")?.scrollIntoView({ behavior: "smooth" }); }} className="rounded-xl border bg-card p-3"><div className="font-bold text-primary">本命</div><div className="mt-0.5 text-muted-foreground">1日2〜4R・1〜2点・朝に確定{data ? `・本日${data.races.length}R` : ""}</div></a>
-          <a href="#kata" onClick={(e) => { e.preventDefault(); document.getElementById("kata")?.scrollIntoView({ behavior: "smooth" }); }} className="rounded-xl border bg-card p-3"><div className="font-bold text-[hsl(var(--chart-2))]">的中重視</div><div className="mt-0.5 text-muted-foreground">本命と同じレース・10点{data?.kata ? `・本日${data.kata.races.length}R` : ""}</div></a>
           <a href="#nerai" onClick={(e) => { e.preventDefault(); document.getElementById("nerai")?.scrollIntoView({ behavior: "smooth" }); }} className="rounded-xl border bg-card p-3"><div className="font-bold text-[hsl(var(--chart-4))]">狙い</div><div className="mt-0.5 text-muted-foreground">1日4〜5R・20点・締切8分前に発表</div></a>
         </div>
 
-        {data ? <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2.5" data-testid="note-copy"><div className="min-w-0 text-xs"><div className="font-bold">note用にまとめてコピー</div><div className="text-muted-foreground">本命と的中重視の今日の予想と成績を、noteにそのまま貼れる形で</div></div><span className="ml-auto shrink-0"><CopyBtn text={noteText(data)} label="note用コピー" /></span></div> : null}
+        {data ? <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2.5" data-testid="note-copy"><div className="min-w-0 text-xs"><div className="font-bold">note用にまとめてコピー</div><div className="text-muted-foreground">本命の今日の予想と成績を、noteにそのまま貼れる形で</div></div><span className="ml-auto shrink-0"><CopyBtn text={noteText(data)} label="note用コピー" /></span></div> : null}
 
         <section id="honmei" className="space-y-2 scroll-mt-16" data-testid="teppan-record">
           <div className="flex items-baseline gap-2"><span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">本命</span><h2 className="text-base font-bold">堅いレースを1〜2点で</h2></div>
@@ -411,7 +412,7 @@ export default function TeppanPage() {
           </section>
         )}
 
-        {data?.kata ? <div id="kata" className="scroll-mt-16 border-t pt-6"><KataSection data={data} /></div> : null}
+        {SHOW_KATA && data?.kata ? <div id="kata" className="scroll-mt-16 border-t pt-6"><KataSection data={data} /></div> : null}
 
         <div id="nerai" className="scroll-mt-16 border-t pt-6"><NeraiSection /></div>
 
