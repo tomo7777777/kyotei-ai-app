@@ -375,6 +375,48 @@ function hitOf(hd: string, it: PlanItem) {
   return { jcd: it.jcd, venue: it.venue, rno: it.rno, deadline: it.deadline, raceTitle: it.raceTitle, confidence: it.confidence, addedAt: it.addedAt, picks: pk, probs: pk.map((c) => (mp ? Math.round((mp[c] ?? 0) * 1000) / 1000 : null)),
     result: r ? { trifecta: r.trifecta, trifectaPay: r.trifectaPay } : null, hit: r ? !!r.trifecta && pk.includes(r.trifecta) : null };
 }
+// ---------- 無料予想: 全レースのうち、朝のAIで3連単上位10点の確率の合計が高い2レース（一度決めたら変えない） ----------
+// 過去（7〜11月・約2万レース）の検証で的中率77%、11/11〜12/14の実際の朝の予想で76%。回収率は75〜80%ほど
+export const FREE_N = 10, FREE_RACES = 2;
+const FREE_DIR = path.resolve("data/free"); fs.mkdirSync(FREE_DIR, { recursive: true });
+type FreeSel = { jcd: string; rno: number; picks: string[]; cov: number };
+const freeCache: Record<string, FreeSel[]> = {};
+function freeSel(hd: string, items: PlanItem[]): FreeSel[] | null {
+  if (freeCache[hd]) return freeCache[hd];
+  const f = path.join(FREE_DIR, `${hd}.json`);
+  try { return (freeCache[hd] = JSON.parse(fs.readFileSync(f, "utf8"))); } catch { /* not yet */ }
+  if (!items.length) return null;
+  const t0 = items.map((it) => it.addedAt).sort()[0];
+  const c: FreeSel[] = [];
+  for (const it of items.filter((x) => x.addedAt === t0)) {
+    const mp = getMorningP(hd, it.jcd, it.rno); if (!mp || Object.keys(mp).length < 60) continue;
+    const pk = Object.keys(mp).sort((a, b) => mp[b] - mp[a]).slice(0, FREE_N);
+    c.push({ jcd: it.jcd, rno: it.rno, picks: pk, cov: Math.round(pk.reduce((a, k) => a + mp[k], 0) * 1000) / 1000 });
+  }
+  if (c.length < 20) return null; // 朝の予想がそろってから決める
+  const out = c.sort((a, b) => b.cov - a.cov).slice(0, FREE_RACES);
+  fs.writeFileSync(f, JSON.stringify(out));
+  return (freeCache[hd] = out);
+}
+function freeRaces(hd: string, items: PlanItem[]) {
+  const sel = freeSel(hd, items) ?? [];
+  return sel.map((s) => {
+    const it = items.find((x) => x.jcd === s.jcd && x.rno === s.rno); if (!it) return null;
+    const r = it.result?.finished ? it.result : null; const mp = getMorningP(hd, it.jcd, it.rno);
+    return { jcd: it.jcd, venue: it.venue, rno: it.rno, deadline: it.deadline, raceTitle: it.raceTitle, confidence: it.confidence, addedAt: it.addedAt, cov: s.cov, picks: s.picks,
+      probs: s.picks.map((c) => (mp ? Math.round((mp[c] ?? 0) * 1000) / 1000 : null)),
+      result: r ? { trifecta: r.trifecta, trifectaPay: r.trifectaPay } : null, hit: r ? !!r.trifecta && s.picks.includes(r.trifecta) : null };
+  }).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""));
+}
+function free() {
+  const today = B.todayHd(); const rec = records().free;
+  const tp = loadPlan(today);
+  const files = fs.readdirSync(PLAN_DIR).filter((f) => /^\d{8}\.json$/.test(f)).map((f) => f.slice(0, 8)).filter((hd) => hd < today).sort().reverse();
+  const yp = files[0] ? loadPlan(files[0]) : null;
+  const hits: any[] = [];
+  for (const hd of files) { const p = loadPlan(hd); if (!p) continue; for (const x of freeRaces(hd, p.items).reverse()) if (x.hit) hits.push({ hd, ...x }); if (hits.length >= 10) break; }
+  return { hd: today, n: FREE_N, createdAt: tp?.createdAt ?? null, races: tp ? freeRaces(today, tp.items) : [], yesterday: yp && files[0] ? { hd: files[0], races: freeRaces(files[0], yp.items) } : null, recentHits: hits.slice(0, 10), record: rec };
+}
 // ---------- 今日の1レース: AIの理由を3行で（朝のAIの材料だけで自動で作る。専門用語はやさしい言葉に言い換える） ----------
 const plainTag = (t: string): string | null => {
   let m: RegExpMatchArray | null;
@@ -470,7 +512,7 @@ function records() {
   const files = fs.readdirSync(PLAN_DIR).filter((f) => /^\d{8}\.json$/.test(f)).map((f) => f.slice(0, 8)).sort();
   const today = B.todayHd();
   const mk = (): RecOut => ({ from: null, days: [], total: { n: 0, hit: 0, inv: 0, ret: 0 }, pending: 0 });
-  const out = { honS: mk(), himo: mk(), honS90: mk(), honS90all: mk(), hit18: mk(), best1: mk() };
+  const out = { honS: mk(), himo: mk(), honS90: mk(), honS90all: mk(), hit18: mk(), best1: mk(), free: mk() };
   const missing: { hd: string; it: PlanItem }[] = [];
   for (const hd of files) {
     const p = loadPlan(hd); if (!p) continue;
@@ -493,8 +535,9 @@ function records() {
       { const hp = hitPicks(hd, it); if (hp) add(out.hit18, it, hp); }
     }
     { const b = best1Of(hd, p.items, before); if (b) add(out.best1, b, b.main.slice(0, 5).filter((m) => m.prob >= 0.2).map((m) => m.combo)); }
+    for (const fs_ of freeSel(hd, p.items) ?? []) { const it = p.items.find((x) => x.jcd === fs_.jcd && x.rno === fs_.rno); if (it) add(out.free, it, fs_.picks); }
   }
-  for (const o of [out.honS, out.himo, out.honS90, out.honS90all, out.hit18, out.best1]) for (const d of o.days) { o.total.n += d.n; o.total.hit += d.hit; o.total.inv += d.inv; o.total.ret += d.ret; }
+  for (const o of [out.honS, out.himo, out.honS90, out.honS90all, out.hit18, out.best1, out.free]) for (const d of o.days) { o.total.n += d.n; o.total.hit += d.hit; o.total.inv += d.inv; o.total.ret += d.ret; }
   // 結果が入っていない過去のレースは裏で取りに行く
   if (missing.length && !recFillBusy) {
     recFillBusy = true;
@@ -780,6 +823,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.get("/api/manshu", (req, res) => { try { res.json(manshuResp(String(req.query.hd || B.todayHd()))); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/head2", (req, res) => { try { B.runBg(() => head2Retro(String(req.query.hd || B.todayHd()))).catch(() => {}); res.json(head2Resp(String(req.query.hd || B.todayHd()))); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
+  app.get("/api/free", (_req, res) => { try { res.json(free()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/teppan", (_req, res) => { try { res.json(teppan()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/records", (_req, res) => { try { res.json(records()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/picks", async (req, res) => {

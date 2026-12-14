@@ -23,7 +23,8 @@ type TResp = {
   best?: { race: (TRace & { reasons?: string[] }) | null; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
   kata?: { n: number; races: KRace[]; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
 };
-type KRace = Omit<TRace, "picks"> & { picks: string[]; probs?: (number | null)[] };
+type KRace = Omit<TRace, "picks"> & { picks: string[]; probs?: (number | null)[]; cov?: number };
+type FResp = { hd: string; n: number; createdAt: string | null; races: KRace[]; yesterday: { hd: string; races: KRace[] } | null; recentHits: ({ hd: string } & KRace)[]; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
 
 const UNIT = 10; // 1点1,000円（記録は100円単位）
 const yen = (v: number) => `${v < 0 ? "-" : ""}${Math.abs(Math.round(v)).toLocaleString()}円`;
@@ -224,7 +225,7 @@ function BestSection({ data }: { data: TResp }) {
   );
 }
 
-function KataCard({ r, hd }: { r: KRace; hd: string }) {
+function KataCard({ r, hd, head = "的中重視" }: { r: KRace; hd: string; head?: string }) {
   const tri = r.result?.trifecta; const left = toM(r.deadline) - nowHm();
   const pay = r.result?.trifectaPay ?? 0; const cost = r.picks.length * 100;
   const pm = r.probs ? Object.fromEntries(r.picks.map((c, i) => [pretty(c), r.probs![i] ?? null])) : undefined;
@@ -238,12 +239,12 @@ function KataCard({ r, hd }: { r: KRace; hd: string }) {
             : left > 0 ? <span className="num rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary">あと{left >= 60 ? `${Math.floor(left / 60)}時間${left % 60}分` : `${left}分`}</span> : <span className="text-muted-foreground">結果待ち</span>}
         </span>
       </div>
-      <div className="mt-0.5 truncate text-xs text-muted-foreground">3連単{r.picks.length}点・AI自信度 <span className="num font-semibold text-foreground">{r.confidence}</span></div>
+      <div className="mt-0.5 truncate text-xs text-muted-foreground">3連単{r.picks.length}点・{r.cov != null ? <>10点で当たるAIの見込み <span className="num font-semibold text-foreground">{Math.round(r.cov * 100)}%</span></> : <>AI自信度 <span className="num font-semibold text-foreground">{r.confidence}</span></>}</div>
       <div className="mt-2 text-[11px] font-bold text-[hsl(var(--chart-2))]">本線 {Math.min(HON, r.picks.length)}点</div>
       <FormRows combos={r.picks.slice(0, HON)} hit={tri} prob={pm} />
       {r.picks.length > HON ? <><div className="mt-2 text-[11px] font-bold text-muted-foreground">抑え {r.picks.length - HON}点</div><FormRows combos={r.picks.slice(HON)} hit={tri} prob={pm} /></> : null}
       {tri ? <div className="mt-2 text-xs text-muted-foreground">結果 <span className="num font-semibold text-foreground">{tri}</span>{pay ? <>（3連単 {pay.toLocaleString()}円）{r.hit ? <span className={cn("ml-1 font-semibold", pay >= cost ? "text-[hsl(var(--chart-2))]" : "text-destructive")}>1点100円で{yen(cost)}買って{yen(pay)}</span> : null}</> : null}</div> : null}
-      <div className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground"><span>予想確定 {jstHm(r.addedAt)}</span><Link href={`/race/${hd}/${r.jcd}/${r.rno}`} className="underline">レース詳細</Link><span className="ml-auto"><CopyBtn text={kataText(r.venue, r.rno, r.deadline, `的中重視 3連単${r.picks.length}点`, r.picks)} /></span></div>
+      <div className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground"><span>予想確定 {jstHm(r.addedAt)}</span><Link href={`/race/${hd}/${r.jcd}/${r.rno}`} className="underline">レース詳細</Link><span className="ml-auto"><CopyBtn text={kataText(r.venue, r.rno, r.deadline, `${head} 3連単${r.picks.length}点`, r.picks)} /></span></div>
     </div>
   );
 }
@@ -339,7 +340,83 @@ function NeraiSection() {
   );
 }
 
-export default function TeppanPage() {
+
+function freeText(d: FResp): string {
+  const L: string[] = [`【${hdLabel(d.hd)} 競艇AI 無料予想】`, "全国の全レースから、AIが一番固いと見たレースを3連単10点で。予想は朝に確定し、あとから変えません。", ""];
+  if (!d.races.length) L.push("本日の無料予想は準備中です。");
+  for (const r of d.races) { L.push(`■${r.venue}${r.rno}R（締切${r.deadline ?? "—"}）`, ...kataLines(r.picks)); if (r.result?.trifecta) L.push(`結果 ${r.result.trifecta}${r.hit ? ` 的中 ${(r.result.trifectaPay ?? 0).toLocaleString()}円` : " 不的中"}`); L.push(""); }
+  const t = d.record.total;
+  if (t.n) L.push(`これまでの成績 ${d.record.from ? hdLabel(d.record.from) + "から " : ""}${t.hit}/${t.n}レース的中（的中率${pctI(t.hit, t.n)}）`);
+  L.push("", "※過去の成績は今後の的中を約束するものではありません。舟券の購入はご自身の判断でお願いします。");
+  return L.join("\n");
+}
+function FreeMain() {
+  const { data, isLoading } = useQuery<FResp>({ queryKey: ["/api/free"], refetchInterval: 60_000 });
+  const t = data?.record.total; const roi = t && t.inv ? t.ret / t.inv : 0;
+  const live = (data?.races ?? []).filter((r) => !r.result); const done = (data?.races ?? []).filter((r) => r.result);
+  return (
+    <>
+      <section>
+        <div className="text-xs font-semibold text-primary">毎日 無料公開</div>
+        <h1 className="mt-1 text-2xl font-bold leading-snug">無料予想（的中率重視）</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">全国の全レースをAIが分析し、一番固いと見た2レースを3連単10点で出します。予想は朝に確定し、あとから変えません。外れも含めて全部の成績を載せています。</p>
+      </section>
+      {data ? <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2.5" data-testid="free-copy"><div className="min-w-0 text-xs"><div className="font-bold">まとめてコピー</div><div className="text-muted-foreground">今日の無料予想と成績を、X・オープンチャットにそのまま貼れる形で</div></div><span className="ml-auto shrink-0"><CopyBtn text={freeText(data)} label="コピー" /></span></div> : null}
+      <section className="space-y-3">
+        <div className="flex items-baseline gap-2"><h2 className="text-base font-bold">本日の無料予想{data ? `（${hdLabel(data.hd)}）` : ""}</h2><span className="text-xs text-muted-foreground">{data?.createdAt ? `朝の予想確定 ${jstHm(data.createdAt)}` : ""}</span></div>
+        {isLoading ? <Skeleton className="h-40 w-full rounded-2xl" /> : data && data.races.length === 0 ? (
+          <div className="rounded-2xl border bg-card p-6 text-center text-sm text-muted-foreground">本日の無料予想は準備中です。朝5時ごろに出ます。</div>
+        ) : (
+          <div className="space-y-3">
+            {live.map((r) => <KataCard key={`${r.jcd}-${r.rno}`} r={r} hd={data!.hd} head="無料予想" />)}
+            {done.length > 0 && <div className="pt-1 text-xs font-semibold text-muted-foreground">終わったレース</div>}
+            {done.map((r) => <KataCard key={`${r.jcd}-${r.rno}`} r={r} hd={data!.hd} head="無料予想" />)}
+          </div>
+        )}
+        <p className="text-[11px] leading-relaxed text-muted-foreground">上位3点が本線、残りが抑えです。各艇の下の数字はその目のAIの確率です。</p>
+      </section>
+      <section className="space-y-2">
+        <div className="flex items-baseline gap-2"><h2 className="text-base font-bold">これまでの成績</h2><span className="text-xs text-muted-foreground">{data?.record.from ? `${hdLabel(data.record.from)}から・1点100円で計算` : ""}</span></div>
+        {!t ? <Skeleton className="h-24 w-full rounded-xl" /> : (
+          <>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Stat label="的中率" value={pctI(t.hit, t.n)} tone="good" sub={`${t.hit}/${t.n}レース`} />
+              <Stat label="回収率" value={`${Math.round(roi * 100)}%`} tone={roi >= 1 ? "good" : "bad"} />
+              <Stat label="収支" value={`${t.ret - t.inv >= 0 ? "+" : ""}${yen(t.ret - t.inv)}`} tone={t.ret - t.inv >= 0 ? "good" : "bad"} sub="1点100円" />
+              <Stat label="購入 / 払戻" value={yen(t.inv)} sub={`払戻 ${yen(t.ret)}`} />
+            </div>
+            <MonthTable days={data!.record.days} unit={1} label="月ごとの成績（1点100円）" />
+          </>
+        )}
+        <p className="text-[11px] leading-relaxed text-muted-foreground">当てることを優先しているので、当たっても払戻が購入額（1,000円）より少ないことがよくあります。過去（7〜11月・約2万レース）の検証では的中率77%・回収率76%でした。成績は、朝のAIの予想をさかのぼって同じ決め方で数えたものも含みます。過去の成績は今後の的中を約束するものではありません。</p>
+      </section>
+      {data && data.recentHits.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-bold">最近の的中</h3>
+          <div className="divide-y rounded-2xl border bg-card">
+            {data.recentHits.map((h) => (
+              <div key={`${h.hd}-${h.jcd}-${h.rno}`} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                <span className="num w-10 text-xs text-muted-foreground">{hdLabel(h.hd)}</span>
+                <span className="whitespace-nowrap font-semibold">{h.venue} {h.rno}R</span>
+                <ComboView combo={h.result?.trifecta ?? ""} small />
+                <span className="num ml-auto whitespace-nowrap font-semibold text-[hsl(var(--chart-2))]">{yen(h.result?.trifectaPay ?? 0)}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground">3連単100円あたりの払戻です。</p>
+        </section>
+      )}
+      {data?.yesterday && data.yesterday.races.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-bold">前日の結果（{hdLabel(data.yesterday.hd)}）</h3>
+          <div className="space-y-3">{data.yesterday.races.map((r) => <KataCard key={`${r.jcd}-${r.rno}`} r={r} hd={data.yesterday!.hd} head="無料予想" />)}</div>
+        </section>
+      )}
+    </>
+  );
+}
+
+export default function TeppanPage({ free = false }: { free?: boolean }) {
   const { dark, setDark } = useTheme();
   const { data, isLoading } = useQuery<TResp>({ queryKey: ["/api/teppan"], refetchInterval: 60_000 });
   const t = data?.record.total;
@@ -354,12 +431,17 @@ export default function TeppanPage() {
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
           <Logo className="h-7 w-7" />
           <span className="font-bold">競艇AIラボ</span>
-          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">本日の勝負レース</span>
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{free ? "無料予想" : "本日の勝負レース"}</span>
           <button onClick={() => setDark(!dark)} className="ml-auto rounded-lg p-2 hover:bg-muted" aria-label="表示切替" data-testid="teppan-theme">{dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}</button>
         </div>
+        <nav className="mx-auto flex max-w-2xl gap-1 px-4 pb-2" data-testid="teppan-tabs">
+          <Link href="/teppan" className={cn("flex-1 rounded-lg px-3 py-1.5 text-center text-sm font-semibold", !free ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>本日の勝負レース</Link>
+          <Link href="/free" className={cn("flex-1 rounded-lg px-3 py-1.5 text-center text-sm font-semibold", free ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>無料予想</Link>
+        </nav>
       </header>
 
       <main className="mx-auto max-w-2xl space-y-6 px-4 pb-16 pt-6">
+        {free ? <FreeMain /> : <>
         <section>
           <div className="text-xs font-semibold text-primary">現在 無料公開中</div>
           <h1 className="mt-1 text-2xl font-bold leading-snug">本日の勝負レース</h1>
@@ -472,6 +554,7 @@ export default function TeppanPage() {
             </div>
           ))}
         </section>
+        </>}
 
         <section className="rounded-2xl border bg-card p-4 text-xs leading-relaxed text-muted-foreground">
           <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-foreground"><TriangleAlert className="h-4 w-4" />ご利用の前に</div>

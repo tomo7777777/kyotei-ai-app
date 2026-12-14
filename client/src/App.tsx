@@ -41,7 +41,8 @@ function App() {
         <Toaster />
         <Router hook={useHashLocation}>
           <Switch>
-            <Route path="/teppan" component={TeppanPage} />
+            <Route path="/teppan">{() => <TeppanPage />}</Route>
+            <Route path="/free">{() => <TeppanPage free />}</Route>
             <Route>
               <Shell>
                 <AppRouter />
