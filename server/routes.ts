@@ -375,6 +375,14 @@ function hitOf(hd: string, it: PlanItem) {
   return { jcd: it.jcd, venue: it.venue, rno: it.rno, deadline: it.deadline, raceTitle: it.raceTitle, confidence: it.confidence, addedAt: it.addedAt, picks: pk, probs: pk.map((c) => (mp ? Math.round((mp[c] ?? 0) * 1000) / 1000 : null)),
     result: r ? { trifecta: r.trifecta, trifectaPay: r.trifectaPay } : null, hit: r ? !!r.trifecta && pk.includes(r.trifecta) : null };
 }
+// ---------- 今日の1レース: 本命の対象のうち、最初に決まった予想の中で自信度が一番高い1レース（一度決めたら変えない） ----------
+function best1Of(hd: string, items: PlanItem[], before?: (it: PlanItem) => boolean): PlanItem | null {
+  const c = items.filter((it) => teppanOf(it) && (!before || before(it)));
+  if (!c.length) return null;
+  const t0 = c.map((it) => it.addedAt).sort()[0];
+  const topP = (it: PlanItem) => Math.max(...it.main.slice(0, 5).map((m) => m.prob));
+  return c.filter((it) => it.addedAt === t0).sort((a, b) => b.confidence - a.confidence || topP(b) - topP(a) || (a.deadline ?? "").localeCompare(b.deadline ?? ""))[0];
+}
 function teppan() {
   const today = B.todayHd(); const allRec = records(); const rec = allRec.honS90;
   const day = (hd: string) => { const p = loadPlan(hd); return p ? p.items.map(teppanOf).filter((x): x is NonNullable<ReturnType<typeof teppanOf>> => !!x).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? "")) : []; };
@@ -382,8 +390,10 @@ function teppan() {
   const hits: ({ hd: string } & NonNullable<ReturnType<typeof teppanOf>>)[] = [];
   for (const hd of files) { for (const x of day(hd).reverse()) if (x.hit) hits.push({ hd, ...x }); if (hits.length >= 10) break; }
   const tp = loadPlan(today);
+  const bt = tp ? best1Of(today, tp.items, (it) => { const a = new Date(new Date(it.addedAt).getTime() + 9 * 3600_000); const ah = a.toISOString().slice(0, 10).replace(/-/g, ""); const dl = it.deadline ? toMin(it.deadline) : null; return ah < today || (ah === today && dl !== null && a.getUTCHours() * 60 + a.getUTCMinutes() < dl); }) : null;
+  const best = { race: bt ? teppanOf(bt) : null, record: allRec.best1 };
   const kata = { n: HIT_N, races: tp ? tp.items.map((it) => hitOf(today, it)).filter((x): x is NonNullable<ReturnType<typeof hitOf>> => !!x).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? "")) : [], record: allRec.hit18 };
-  return { hd: today, createdAt: tp?.createdAt ?? null, races: day(today), yesterday: files[0] ? { hd: files[0], races: day(files[0]) } : null, recentHits: hits.slice(0, 10), record: rec, kata };
+  return { hd: today, createdAt: tp?.createdAt ?? null, races: day(today), yesterday: files[0] ? { hd: files[0], races: day(files[0]) } : null, recentHits: hits.slice(0, 10), record: rec, best, kata };
 }
 
 // ---------- 記録開始からの成績（本命S・好調の紐） ----------
@@ -394,7 +404,7 @@ function records() {
   const files = fs.readdirSync(PLAN_DIR).filter((f) => /^\d{8}\.json$/.test(f)).map((f) => f.slice(0, 8)).sort();
   const today = B.todayHd();
   const mk = (): RecOut => ({ from: null, days: [], total: { n: 0, hit: 0, inv: 0, ret: 0 }, pending: 0 });
-  const out = { honS: mk(), himo: mk(), honS90: mk(), honS90all: mk(), hit18: mk() };
+  const out = { honS: mk(), himo: mk(), honS90: mk(), honS90all: mk(), hit18: mk(), best1: mk() };
   const missing: { hd: string; it: PlanItem }[] = [];
   for (const hd of files) {
     const p = loadPlan(hd); if (!p) continue;
@@ -416,8 +426,9 @@ function records() {
       if (it.tier === "S" && it.confidence >= 90) { const pk = it.main.slice(0, 5).filter((m) => m.prob >= 0.2).map((m) => m.combo); if (pk.length) add(out.honS90, it, pk); }
       { const hp = hitPicks(hd, it); if (hp) add(out.hit18, it, hp); }
     }
+    { const b = best1Of(hd, p.items, before); if (b) add(out.best1, b, b.main.slice(0, 5).filter((m) => m.prob >= 0.2).map((m) => m.combo)); }
   }
-  for (const o of [out.honS, out.himo, out.honS90, out.honS90all, out.hit18]) for (const d of o.days) { o.total.n += d.n; o.total.hit += d.hit; o.total.inv += d.inv; o.total.ret += d.ret; }
+  for (const o of [out.honS, out.himo, out.honS90, out.honS90all, out.hit18, out.best1]) for (const d of o.days) { o.total.n += d.n; o.total.hit += d.hit; o.total.inv += d.inv; o.total.ret += d.ret; }
   // 結果が入っていない過去のレースは裏で取りに行く
   if (missing.length && !recFillBusy) {
     recFillBusy = true;

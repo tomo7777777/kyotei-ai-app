@@ -20,6 +20,7 @@ type TResp = {
   yesterday: { hd: string; races: TRace[] } | null;
   recentHits: ({ hd: string } & TRace)[];
   record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } };
+  best?: { race: TRace | null; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
   kata?: { n: number; races: KRace[]; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
 };
 type KRace = Omit<TRace, "picks"> & { picks: string[]; probs?: (number | null)[] };
@@ -90,6 +91,12 @@ function noteText(data: TResp): string {
   const hon = data.races.filter(open).length ? data.races.filter(open) : data.races;
   const kat = k ? (k.races.filter(open).length ? k.races.filter(open) : k.races) : [];
   L.push(`【${hd} 競艇AI 本日の勝負レース】`, "", "全国のレースをAIが分析し、自信のあるレースだけを選んでいます。予想は朝に確定し、あとから変えません。", "");
+  const b1 = data.best?.race;
+  if (b1) {
+    L.push("━━━━━━━━━━", "◆今日の1レース", "━━━━━━━━━━", `■${b1.venue}${b1.rno}R（締切${b1.deadline ?? "—"}）`);
+    for (const p of b1.picks) L.push(pretty(p.combo));
+    L.push("");
+  }
   L.push("━━━━━━━━━━", "◆本命（3連単1〜2点）", "━━━━━━━━━━");
   if (!hon.length) L.push("本日は対象レースがありません。");
   for (const r of hon) {
@@ -181,6 +188,28 @@ function RaceCard({ r, hd, live }: { r: TRace; hd: string; live?: boolean }) {
       ) : null}
       <div className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground"><span>予想確定 {jstHm(r.addedAt)}</span><Link href={`/race/${hd}/${r.jcd}/${r.rno}`} className="underline">レース詳細</Link><span className="ml-auto"><CopyBtn text={raceText(r.venue, r.rno, r.deadline, `本命 3連単${r.picks.length}点`, r.picks.map((p) => p.combo))} /></span></div>
     </div>
+  );
+}
+
+function BestSection({ data }: { data: TResp }) {
+  const b = data.best; if (!b) return null;
+  const t = b.record.total; const inv = t.inv * UNIT, ret = t.ret * UNIT; const roi = t.inv ? t.ret / t.inv : 0;
+  const win = b.record.days.filter((d) => d.ret > d.inv).length;
+  return (
+    <section id="best1" className="space-y-3 scroll-mt-16" data-testid="best1">
+      <div className="flex items-baseline gap-2"><span className="rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">今日の1レース</span><h2 className="text-base font-bold">一番自信のある1レースだけ</h2></div>
+      <p className="text-xs leading-relaxed text-muted-foreground">本命の対象のうち、朝に決まった予想の中でAIの自信度が一番高い1レースです。一度決めたら一日変えません。勝てる日は4割ほどで、負けが続く日もあります。月単位で見てください。</p>
+      {b.race ? <RaceCard r={b.race} hd={data.hd} live /> : <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">本日は対象のレースがありません。</div>}
+      <div className="flex items-baseline gap-2"><h3 className="text-sm font-bold">今日の1レースのこれまでの成績</h3><span className="text-xs text-muted-foreground">{b.record.from ? `${hdLabel(b.record.from)}から・1点1,000円で計算` : ""}</span></div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="的中率" value={`${t.n ? Math.round((t.hit / t.n) * 100) : 0}%`} sub={`${t.hit}/${t.n}レース`} />
+        <Stat label="回収率" value={`${Math.round(roi * 100)}%`} tone={roi >= 1 ? "good" : "bad"} />
+        <Stat label="収支" value={`${ret - inv >= 0 ? "+" : ""}${yen(ret - inv)}`} tone={ret - inv >= 0 ? "good" : "bad"} />
+        <Stat label="勝った日" value={`${win}/${b.record.days.length}日`} />
+      </div>
+      <MonthTable days={b.record.days} unit={UNIT} label="月ごとの成績（1点1,000円）" />
+      <p className="text-[10px] leading-relaxed text-muted-foreground">これまでの成績は、本命の記録をさかのぼって同じ決め方で数えたものです。締切前に決まっていた予想だけを数えています。過去の成績は今後の的中や利益を約束するものではありません。</p>
+    </section>
   );
 }
 
@@ -324,18 +353,21 @@ export default function TeppanPage() {
           <div className="text-xs font-semibold text-primary">現在 無料公開中</div>
           <h1 className="mt-1 text-2xl font-bold leading-snug">本日の勝負レース</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            全国のレースをAIが分析し、自信のあるレースだけを出します。少ない点数で堅く取る「本命」と、高配当を取りにいく「狙い」の2本立てです。予想は決めたあと変えず、外れも含めて全部の成績を載せています。
+            全国のレースをAIが分析し、自信のあるレースだけを出します。一番自信のある「今日の1レース」、少ない点数で堅く取る「本命」、高配当を取りにいく「狙い」の3本立てです。予想は決めたあと変えず、外れも含めて全部の成績を載せています。
           </p>
         </section>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="grid grid-cols-3 gap-2 text-xs">
+          <a href="#best1" onClick={(e) => { e.preventDefault(); document.getElementById("best1")?.scrollIntoView({ behavior: "smooth" }); }} className="rounded-xl border border-primary/50 bg-card p-3"><div className="font-bold text-primary">今日の1レース</div><div className="mt-0.5 text-muted-foreground">1日1R・自信度が一番{data?.best?.race ? `・${data.best.race.venue}${data.best.race.rno}R` : ""}</div></a>
           <a href="#honmei" onClick={(e) => { e.preventDefault(); document.getElementById("honmei")?.scrollIntoView({ behavior: "smooth" }); }} className="rounded-xl border bg-card p-3"><div className="font-bold text-primary">本命</div><div className="mt-0.5 text-muted-foreground">1日2〜4R・1〜2点・朝に確定{data ? `・本日${data.races.length}R` : ""}</div></a>
           <a href="#nerai" onClick={(e) => { e.preventDefault(); document.getElementById("nerai")?.scrollIntoView({ behavior: "smooth" }); }} className="rounded-xl border bg-card p-3"><div className="font-bold text-[hsl(var(--chart-4))]">狙い</div><div className="mt-0.5 text-muted-foreground">1日4〜5R・20点・締切8分前に発表</div></a>
         </div>
 
-        {data ? <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2.5" data-testid="note-copy"><div className="min-w-0 text-xs"><div className="font-bold">note用にまとめてコピー</div><div className="text-muted-foreground">本命の今日の予想と成績を、noteにそのまま貼れる形で</div></div><span className="ml-auto shrink-0"><CopyBtn text={noteText(data)} label="note用コピー" /></span></div> : null}
+        {data ? <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2.5" data-testid="note-copy"><div className="min-w-0 text-xs"><div className="font-bold">note用にまとめてコピー</div><div className="text-muted-foreground">今日の1レースと本命の予想・成績を、noteにそのまま貼れる形で</div></div><span className="ml-auto shrink-0"><CopyBtn text={noteText(data)} label="note用コピー" /></span></div> : null}
 
-        <section id="honmei" className="space-y-2 scroll-mt-16" data-testid="teppan-record">
+        {data?.best ? <BestSection data={data} /> : null}
+
+        <section id="honmei" className="space-y-2 scroll-mt-16 border-t pt-6" data-testid="teppan-record">
           <div className="flex items-baseline gap-2"><span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">本命</span><h2 className="text-base font-bold">堅いレースを1〜2点で</h2></div>
           <p className="text-xs leading-relaxed text-muted-foreground">AIの自信度が90以上のレースから、当たる確率が20%以上ある3連単だけ。対象がない日は無理に出しません。朝に確定し、あとから変えません。</p>
           <div className="flex items-baseline gap-2">
