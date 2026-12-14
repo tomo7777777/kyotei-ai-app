@@ -375,9 +375,9 @@ function hitOf(hd: string, it: PlanItem) {
   return { jcd: it.jcd, venue: it.venue, rno: it.rno, deadline: it.deadline, raceTitle: it.raceTitle, confidence: it.confidence, addedAt: it.addedAt, picks: pk, probs: pk.map((c) => (mp ? Math.round((mp[c] ?? 0) * 1000) / 1000 : null)),
     result: r ? { trifecta: r.trifecta, trifectaPay: r.trifectaPay } : null, hit: r ? !!r.trifecta && pk.includes(r.trifecta) : null };
 }
-// ---------- 無料予想: 全レースのうち、朝のAIで3連単上位10点の確率の合計が高い2レース（一度決めたら変えない） ----------
-// 過去（7〜11月・約2万レース）の検証で的中率77%、11/11〜12/14の実際の朝の予想で76%。回収率は75〜80%ほど
-export const FREE_N = 10, FREE_RACES = 2;
+// ---------- 無料予想: 全レースのうち、朝のAIで3連単上位8点の確率の合計が高い3レース（一度決めたら変えない） ----------
+// 11/11〜12/14の朝の予想で数えると的中率73%・回収率86%（10点2レースは76%・80%）
+export const FREE_N = 8, FREE_RACES = 3;
 const FREE_DIR = path.resolve("data/free"); fs.mkdirSync(FREE_DIR, { recursive: true });
 type FreeSel = { jcd: string; rno: number; picks: string[]; cov: number };
 const freeCache: Record<string, FreeSel[]> = {};

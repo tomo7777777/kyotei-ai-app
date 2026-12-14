@@ -239,7 +239,7 @@ function KataCard({ r, hd, head = "的中重視" }: { r: KRace; hd: string; head
             : left > 0 ? <span className="num rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary">あと{left >= 60 ? `${Math.floor(left / 60)}時間${left % 60}分` : `${left}分`}</span> : <span className="text-muted-foreground">結果待ち</span>}
         </span>
       </div>
-      <div className="mt-0.5 truncate text-xs text-muted-foreground">3連単{r.picks.length}点・{r.cov != null ? <>10点で当たるAIの見込み <span className="num font-semibold text-foreground">{Math.round(r.cov * 100)}%</span></> : <>AI自信度 <span className="num font-semibold text-foreground">{r.confidence}</span></>}</div>
+      <div className="mt-0.5 truncate text-xs text-muted-foreground">3連単{r.picks.length}点・{r.cov != null ? <>当たるAIの見込み <span className="num font-semibold text-foreground">{Math.round(r.cov * 100)}%</span></> : <>AI自信度 <span className="num font-semibold text-foreground">{r.confidence}</span></>}</div>
       <div className="mt-2 text-[11px] font-bold text-[hsl(var(--chart-2))]">本線 {Math.min(HON, r.picks.length)}点</div>
       <FormRows combos={r.picks.slice(0, HON)} hit={tri} prob={pm} />
       {r.picks.length > HON ? <><div className="mt-2 text-[11px] font-bold text-muted-foreground">抑え {r.picks.length - HON}点</div><FormRows combos={r.picks.slice(HON)} hit={tri} prob={pm} /></> : null}
@@ -342,7 +342,7 @@ function NeraiSection() {
 
 
 function freeText(d: FResp): string {
-  const L: string[] = [`【${hdLabel(d.hd)} 競艇AI 無料予想】`, "全国の全レースから、AIが一番固いと見たレースを3連単10点で。予想は朝に確定し、あとから変えません。", ""];
+  const L: string[] = [`【${hdLabel(d.hd)} 競艇AI 無料予想】`, "全国の全レースから、AIが一番固いと見た3レースを3連単8点で。予想は朝に確定し、あとから変えません。", ""];
   if (!d.races.length) L.push("本日の無料予想は準備中です。");
   for (const r of d.races) { L.push(`■${r.venue}${r.rno}R（締切${r.deadline ?? "—"}）`, ...kataLines(r.picks)); if (r.result?.trifecta) L.push(`結果 ${r.result.trifecta}${r.hit ? ` 的中 ${(r.result.trifectaPay ?? 0).toLocaleString()}円` : " 不的中"}`); L.push(""); }
   const t = d.record.total;
@@ -359,7 +359,7 @@ function FreeMain() {
       <section>
         <div className="text-xs font-semibold text-primary">毎日 無料公開</div>
         <h1 className="mt-1 text-2xl font-bold leading-snug">無料予想（的中率重視）</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">全国の全レースをAIが分析し、一番固いと見た2レースを3連単10点で出します。予想は朝に確定し、あとから変えません。外れも含めて全部の成績を載せています。</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">全国の全レースをAIが分析し、一番固いと見た3レースを3連単8点で出します。予想は朝に確定し、あとから変えません。外れも含めて全部の成績を載せています。</p>
       </section>
       {data ? <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2.5" data-testid="free-copy"><div className="min-w-0 text-xs"><div className="font-bold">まとめてコピー</div><div className="text-muted-foreground">今日の無料予想と成績を、X・オープンチャットにそのまま貼れる形で</div></div><span className="ml-auto shrink-0"><CopyBtn text={freeText(data)} label="コピー" /></span></div> : null}
       <section className="space-y-3">
@@ -373,7 +373,7 @@ function FreeMain() {
             {done.map((r) => <KataCard key={`${r.jcd}-${r.rno}`} r={r} hd={data!.hd} head="無料予想" />)}
           </div>
         )}
-        <p className="text-[11px] leading-relaxed text-muted-foreground">上位3点が本線、残りが抑えです。各艇の下の数字はその目のAIの確率です。</p>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">上位3点が本線、残り5点が抑えです。各艇の下の数字はその目のAIの確率です。</p>
       </section>
       <section className="space-y-2">
         <div className="flex items-baseline gap-2"><h2 className="text-base font-bold">これまでの成績</h2><span className="text-xs text-muted-foreground">{data?.record.from ? `${hdLabel(data.record.from)}から・1点100円で計算` : ""}</span></div>
@@ -388,7 +388,7 @@ function FreeMain() {
             <MonthTable days={data!.record.days} unit={1} label="月ごとの成績（1点100円）" />
           </>
         )}
-        <p className="text-[11px] leading-relaxed text-muted-foreground">当てることを優先しているので、当たっても払戻が購入額（1,000円）より少ないことがよくあります。過去（7〜11月・約2万レース）の検証では的中率77%・回収率76%でした。成績は、朝のAIの予想をさかのぼって同じ決め方で数えたものも含みます。過去の成績は今後の的中を約束するものではありません。</p>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">当てることを優先しているので、当たっても払戻が購入額（1レース800円）より少ないことがよくあります。成績は、朝のAIの予想をさかのぼって同じ決め方で数えたものも含みます。過去の成績は今後の的中を約束するものではありません。</p>
       </section>
       {data && data.recentHits.length > 0 && (
         <section className="space-y-2">
