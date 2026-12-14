@@ -375,6 +375,71 @@ function hitOf(hd: string, it: PlanItem) {
   return { jcd: it.jcd, venue: it.venue, rno: it.rno, deadline: it.deadline, raceTitle: it.raceTitle, confidence: it.confidence, addedAt: it.addedAt, picks: pk, probs: pk.map((c) => (mp ? Math.round((mp[c] ?? 0) * 1000) / 1000 : null)),
     result: r ? { trifecta: r.trifecta, trifectaPay: r.trifectaPay } : null, hit: r ? !!r.trifecta && pk.includes(r.trifecta) : null };
 }
+// ---------- 今日の1レース: AIの理由を3行で（朝のAIの材料だけで自動で作る。専門用語はやさしい言葉に言い換える） ----------
+const plainTag = (t: string): string | null => {
+  let m: RegExpMatchArray | null;
+  if ((m = t.match(/^イン逃げ(\d+)%/))) return `1コースからの1着率が${m[1]}%`;
+  if ((m = t.match(/^ST速い ([\d.]+)/))) return `スタートが速い（平均${m[1]}秒）`;
+  if (/^ST遅め/.test(t)) return "スタートが遅い";
+  if (t === "ST安定") return "スタートが安定している";
+  if (t === "ST不安定") return "スタートにばらつきがある";
+  if (t === "攻め型（センター）") return "3・4コースから攻めて勝つことがある";
+  if (t === "外枠でも絡む") return "外の枠からでも3着以内によく来る";
+  if (t === "ヒモ向き") return "2・3着によく来る";
+  if (t === "当地巧者") return "この場が得意";
+  if (t === "当地苦手") return "この場を苦手にしている";
+  if ((m = t.match(/^モーター強 (\d+)%/))) return `モーターが良い（2着以内率${m[1]}%）`;
+  if (/^モーター弱/.test(t)) return "モーターが弱い";
+  if (t === "展示1位") return "展示タイムが一番";
+  if (t === "展示最下位") return "展示タイムが一番遅い";
+  if (t === "今節好調") return "今節の調子が良い";
+  if (t === "今節不調") return "今節の調子が悪い";
+  if (/^差し巧者/.test(t)) return "2コースから差して勝つのがうまい";
+  if (t === "前付け傾向" || t === "内寄り進入派") return "内のコースを取りにくることがある";
+  if (/^F\d持ち/.test(t)) return "フライングを持っていてスタートを慎重に行きそう";
+  return null;
+};
+const GOOD_TAG = /^(イン逃げ|ST速い|ST安定|攻め型|外枠でも絡む|当地巧者|モーター強|展示1位|今節好調|差し巧者)/;
+const BAD_TAG = /^(ST遅め|ST不安定|当地苦手|モーター弱|展示最下位|今節不調|F\d持ち)/;
+const pct = (p: number) => (p < 0.01 ? "1%未満" : `${Math.round(p * 100)}%`);
+const shortName = (n: string) => n.replace(/\s+/g, "");
+function reasonsOf(it: PlanItem): string[] {
+  const es = it.entries; if (!es?.length) return [];
+  const fav = [...es].sort((a, b) => b.winProb - a.winProb)[0];
+  const others = es.filter((e) => e.lane !== fav.lane);
+  const out: string[] = [];
+  // 1行目: 頭（1着）の理由
+  const cm = (it.comment?.[0] ?? "").match(/(\d)コース（当地1着率(\d+)%）/);
+  const favGood = fav.tags.filter((t) => GOOD_TAG.test(t) && !/^(イン逃げ|攻め型|外枠でも絡む|差し巧者)/.test(t)).map(plainTag).filter((x): x is string => !!x);
+  const l1 = [`1着は${fav.lane}号艇 ${shortName(fav.name)}（${fav.cls}）`];
+  if (cm) l1.push(`${it.venue}の${cm[1]}コースは1着率${cm[2]}%`);
+  if (favGood.length) l1.push(favGood.slice(0, 2).join("、"));
+  out.push(`${l1.join("。")}。AIの1着確率は${pct(fav.winProb)}。`);
+  // 2行目: 相手（2・3着）
+  const picks = it.main.slice(0, 5).filter((m) => m.prob >= TEPPAN_PROB).map((m) => m.combo.split("-").map(Number));
+  const sec = Array.from(new Set(picks.map((c) => c[1]))), thd = Array.from(new Set(picks.map((c) => c[2])));
+  const s1 = es.find((e) => e.lane === sec[0]);
+  const fits = (e: { lane: number }, t: string) => !/^(イン逃げ|イン弱め)/.test(t) && (!/^攻め型/.test(t) || (e.lane >= 3 && e.lane <= 4)) && (!/^差し巧者/.test(t) || e.lane === 2) && (!/^外枠でも絡む/.test(t) || e.lane >= 4);
+  const qu = it.hon?.qu?.find((q) => q.combo === [fav.lane, sec[0]].sort((a, b) => a - b).join("-"));
+  if (s1) {
+    const sTag = s1.tags.filter((t) => fits(s1, t)).map(plainTag).filter((x): x is string => !!x && !/苦手|弱い|悪い|遅|ばらつき|最も遅|一番遅/.test(x))[0];
+    const l2 = [`2着の本線は${s1.lane}号艇 ${shortName(s1.name)}（${s1.cls}）${sTag ? `で、${sTag}` : ""}`];
+    if (qu) l2.push(`この2艇で1・2着になる確率は${pct(qu.prob)}`);
+    const mates = Array.from(new Set([...sec, ...thd])).filter((l) => l !== fav.lane);
+    if (sec.length > 1) l2.push(`2・3着は${mates.join("・")}号艇で、着順の入れ替わりも押さえる`);
+    else if (thd.length) l2.push(`3着は${thd.join("・")}号艇まで押さえる`);
+    out.push(`${l2.join("。")}。`);
+  }
+  // 3行目: 不安材料
+  const favBad = fav.tags.filter((t) => BAD_TAG.test(t)).map(plainTag).filter((x): x is string => !!x);
+  const DT = /^(攻め型|ST速い|展示1位|モーター強|今節好調|差し巧者)/;
+  const danger = others.filter((e) => e.lane !== s1?.lane && e.tags.some((t) => DT.test(t) && fits(e, t))).sort((a, b) => b.winProb - a.winProb)[0];
+  const maxO = Math.max(...others.map((e) => e.winProb));
+  if (favBad.length) out.push(`不安材料は${fav.lane}号艇で、${favBad[0]}。それでも、ほかの艇の1着確率は一番高くて${pct(maxO)}。`);
+  else if (danger) { const dt = danger.tags.filter((t) => DT.test(t) && fits(danger, t)).map(plainTag).filter((x): x is string => !!x)[0]; out.push(`気をつけたいのは${danger.lane}号艇 ${shortName(danger.name)}で、${dt}。ただしAIの1着確率は${pct(danger.winProb)}にとどまる。`); }
+  else out.push(`ほかの5艇は1着確率がどれも${pct(maxO)}以下で、1号艇を脅かす艇は見当たらない。`.replace("1号艇", `${fav.lane}号艇`));
+  return out.slice(0, 3);
+}
 // ---------- 今日の1レース: 本命の対象のうち、最初に決まった予想の中で自信度が一番高い1レース（一度決めたら変えない） ----------
 function best1Of(hd: string, items: PlanItem[], before?: (it: PlanItem) => boolean): PlanItem | null {
   const c = items.filter((it) => teppanOf(it) && (!before || before(it)));
@@ -391,7 +456,8 @@ function teppan() {
   for (const hd of files) { for (const x of day(hd).reverse()) if (x.hit) hits.push({ hd, ...x }); if (hits.length >= 10) break; }
   const tp = loadPlan(today);
   const bt = tp ? best1Of(today, tp.items, (it) => { const a = new Date(new Date(it.addedAt).getTime() + 9 * 3600_000); const ah = a.toISOString().slice(0, 10).replace(/-/g, ""); const dl = it.deadline ? toMin(it.deadline) : null; return ah < today || (ah === today && dl !== null && a.getUTCHours() * 60 + a.getUTCMinutes() < dl); }) : null;
-  const best = { race: bt ? teppanOf(bt) : null, record: allRec.best1 };
+  const btr = bt ? teppanOf(bt) : null;
+  const best = { race: btr && bt ? { ...btr, reasons: reasonsOf(bt) } : null, record: allRec.best1 };
   const kata = { n: HIT_N, races: tp ? tp.items.map((it) => hitOf(today, it)).filter((x): x is NonNullable<ReturnType<typeof hitOf>> => !!x).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? "")) : [], record: allRec.hit18 };
   return { hd: today, createdAt: tp?.createdAt ?? null, races: day(today), yesterday: files[0] ? { hd: files[0], races: day(files[0]) } : null, recentHits: hits.slice(0, 10), record: rec, best, kata };
 }

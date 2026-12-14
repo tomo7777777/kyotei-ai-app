@@ -20,7 +20,7 @@ type TResp = {
   yesterday: { hd: string; races: TRace[] } | null;
   recentHits: ({ hd: string } & TRace)[];
   record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } };
-  best?: { race: TRace | null; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
+  best?: { race: (TRace & { reasons?: string[] }) | null; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
   kata?: { n: number; races: KRace[]; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
 };
 type KRace = Omit<TRace, "picks"> & { picks: string[]; probs?: (number | null)[] };
@@ -95,6 +95,7 @@ function noteText(data: TResp): string {
   if (b1) {
     L.push("━━━━━━━━━━", "◆今日の1レース", "━━━━━━━━━━", `■${b1.venue}${b1.rno}R（締切${b1.deadline ?? "—"}）`);
     for (const p of b1.picks) L.push(pretty(p.combo));
+    if (b1.reasons?.length) { L.push("", "【AIの理由】"); for (const x of b1.reasons) L.push(`・${x}`); }
     L.push("");
   }
   L.push("━━━━━━━━━━", "◆本命（3連単1〜2点）", "━━━━━━━━━━");
@@ -199,7 +200,17 @@ function BestSection({ data }: { data: TResp }) {
     <section id="best1" className="space-y-3 scroll-mt-16" data-testid="best1">
       <div className="flex items-baseline gap-2"><span className="rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">今日の1レース</span><h2 className="text-base font-bold">一番自信のある1レースだけ</h2></div>
       <p className="text-xs leading-relaxed text-muted-foreground">本命の対象のうち、朝に決まった予想の中でAIの自信度が一番高い1レースです。一度決めたら一日変えません。勝てる日は4割ほどで、負けが続く日もあります。月単位で見てください。</p>
-      {b.race ? <RaceCard r={b.race} hd={data.hd} live /> : <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">本日は対象のレースがありません。</div>}
+      {b.race ? <RaceCard r={b.race} hd={data.hd} live /> : null}
+      {b.race?.reasons?.length ? (
+        <div className="rounded-2xl border bg-card p-4" data-testid="best1-reasons">
+          <div className="text-xs font-bold">AIの理由</div>
+          <ol className="mt-2 space-y-1.5 text-sm leading-relaxed">
+            {b.race.reasons.map((x, i) => <li key={i} className="flex gap-2"><span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{i + 1}</span><span>{x}</span></li>)}
+          </ol>
+          <div className="mt-2 text-[10px] text-muted-foreground">朝のAIの材料から自動で書いています。</div>
+        </div>
+      ) : null}
+      {b.race ? null : <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">本日は対象のレースがありません。</div>}
       <div className="flex items-baseline gap-2"><h3 className="text-sm font-bold">今日の1レースのこれまでの成績</h3><span className="text-xs text-muted-foreground">{b.record.from ? `${hdLabel(b.record.from)}から・1点1,000円で計算` : ""}</span></div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="的中率" value={`${t.n ? Math.round((t.hit / t.n) * 100) : 0}%`} sub={`${t.hit}/${t.n}レース`} />
