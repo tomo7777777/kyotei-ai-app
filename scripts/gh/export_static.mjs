@@ -23,6 +23,7 @@ await save("/api/head2", "head2.json");
 await save("/api/manshu", "manshu.json");
 await save("/api/teppan", "teppan.json");
 await save("/api/free", "free.json");
+await save("/api/sgg", "sgg.json");
 await save("/api/tenji", "tenji.json", (d) => ({ ...d, ntfyTopic: null }));
 if (age("backtest.json") > 3600_000) await save("/api/backtest", "backtest.json");
 await save("/api/favorites", "favorites.json", (d) => ({ favorites: d.favorites, appearances: {} }));

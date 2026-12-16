@@ -42,7 +42,8 @@ function App() {
         <Router hook={useHashLocation}>
           <Switch>
             <Route path="/teppan">{() => <TeppanPage />}</Route>
-            <Route path="/free">{() => <TeppanPage free />}</Route>
+            <Route path="/free">{() => <TeppanPage tab="free" />}</Route>
+            <Route path="/sgg">{() => <TeppanPage tab="sgg" />}</Route>
             <Route>
               <Shell>
                 <AppRouter />
