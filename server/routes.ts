@@ -441,12 +441,21 @@ function sggPicks(hd: string, it: PlanItem): { picks: string[]; probs: number[] 
   if (mp && Object.keys(mp).length >= 60) { const pk = Object.keys(mp).sort((a, b) => mp[b] - mp[a]).slice(0, SGG_N); return { picks: pk, probs: pk.map((c) => Math.round(mp[c] * 1000) / 1000) }; }
   return null;
 }
+// 厳選: その日のSG・G1全レースのうち、8点で当たるAIの見込み（確率の合計）が高い3レース
+export const SGG_PICK = 3;
+function sggCov(hd: string, it: PlanItem): number | null { const mp = getMorningP(hd, it.jcd, it.rno); if (!mp || Object.keys(mp).length < 60) return null; return Object.values(mp).sort((a, b) => b - a).slice(0, SGG_N).reduce((a, b) => a + b, 0); }
+function sggPickKeys(hd: string, items: PlanItem[]): Set<string> {
+  const g = gradeOf(hd); if (!g) return new Set();
+  const c = items.filter((it) => isSgg(g[it.jcd])).map((it) => ({ k: `${it.jcd}-${it.rno}`, v: sggCov(hd, it) })).filter((x) => x.v != null) as { k: string; v: number }[];
+  return new Set(c.sort((a, b) => b.v - a.v).slice(0, SGG_PICK).map((x) => x.k));
+}
 async function sgg() {
   const today = B.todayHd();
   const files = fs.readdirSync(PLAN_DIR).filter((f) => /^\d{8}\.json$/.test(f)).map((f) => f.slice(0, 8)).sort();
   for (const hd of files) await warmGrade(hd);
   await warmGrade(today);
   const g = gradeOf(today) ?? {}; const tp = loadPlan(today);
+  const pickSet = sggPickKeys(today, tp?.items ?? []); const rec = records();
   const venues: any[] = [];
   for (const [jcd, info] of Object.entries(g)) {
     if (!isSgg(info)) continue;
@@ -455,11 +464,12 @@ async function sgg() {
       const sp = sggPicks(today, it); const r = it.result?.finished ? it.result : null;
       return { jcd, venue: it.venue, rno: it.rno, deadline: it.deadline, raceTitle: it.raceTitle, confidence: it.confidence, addedAt: it.addedAt,
         entries: it.entries.map((e) => ({ lane: e.lane, name: e.name, cls: e.cls, mark: e.mark })), comment: it.comment?.[0] ?? "",
+        pick: pickSet.has(`${jcd}-${it.rno}`), cov: (() => { const c = sggCov(today, it); return c == null ? null : Math.round(c * 1000) / 1000; })(),
         picks: sp?.picks ?? [], probs: sp?.probs ?? [], result: r ? { trifecta: r.trifecta, trifectaPay: r.trifectaPay } : null, hit: r && sp ? !!r.trifecta && sp.picks.includes(r.trifecta) : null };
     }).filter((x) => x.picks.length);
     venues.push({ jcd, venue: items[0]?.venue ?? jcd, grade: info.grade, title: info.title, day: info.day, races });
   }
-  return { hd: today, n: SGG_N, createdAt: tp?.createdAt ?? null, venues, record: records().sgg };
+  return { hd: today, n: SGG_N, createdAt: tp?.createdAt ?? null, venues, record: rec.sgg, pickRecord: rec.sggPick };
 }
 // ---------- 今日の1レース: AIの理由を3行で（朝のAIの材料だけで自動で作る。専門用語はやさしい言葉に言い換える） ----------
 const plainTag = (t: string): string | null => {
@@ -556,7 +566,7 @@ function records() {
   const files = fs.readdirSync(PLAN_DIR).filter((f) => /^\d{8}\.json$/.test(f)).map((f) => f.slice(0, 8)).sort();
   const today = B.todayHd();
   const mk = (): RecOut => ({ from: null, days: [], total: { n: 0, hit: 0, inv: 0, ret: 0 }, pending: 0 });
-  const out = { honS: mk(), himo: mk(), honS90: mk(), honS90all: mk(), hit18: mk(), best1: mk(), free: mk(), sgg: mk() };
+  const out = { honS: mk(), himo: mk(), honS90: mk(), honS90all: mk(), hit18: mk(), best1: mk(), free: mk(), sgg: mk(), sggPick: mk() };
   const missing: { hd: string; it: PlanItem }[] = [];
   for (const hd of files) {
     const p = loadPlan(hd); if (!p) continue;
@@ -570,6 +580,7 @@ function records() {
       const h = !!r.trifecta && picks.includes(r.trifecta);
       d.n++; d.inv += picks.length * 100; if (h) { d.hit++; d.ret += r.trifectaPay ?? 0; }
     };
+    const sgPick = sggPickKeys(hd, p.items);
     for (const it of p.items) {
       if (it.tier === "S") add(out.honS, it, it.main.slice(0, 5).map((m) => m.combo));
       if (it.himo && it.himo.picks.length <= 6) add(out.himo, it, it.himo.picks);
@@ -577,12 +588,12 @@ function records() {
       if (it.tier === "S" && it.confidence >= 90) add(out.honS90all, it, it.main.slice(0, 5).map((m) => m.combo));
       if (it.tier === "S" && it.confidence >= 90) { const pk = it.main.slice(0, 5).filter((m) => m.prob >= 0.2).map((m) => m.combo); if (pk.length) add(out.honS90, it, pk); }
       { const hp = hitPicks(hd, it); if (hp) add(out.hit18, it, hp); }
-      if (isSgg(gradeOf(hd)?.[it.jcd])) { const sp = sggPicks(hd, it); if (sp) add(out.sgg, it, sp.picks); }
+      if (isSgg(gradeOf(hd)?.[it.jcd])) { const sp = sggPicks(hd, it); if (sp) { add(out.sgg, it, sp.picks); if (sgPick.has(`${it.jcd}-${it.rno}`)) add(out.sggPick, it, sp.picks); } }
     }
     { const b = best1Of(hd, p.items, before); if (b) add(out.best1, b, b.main.slice(0, 5).filter((m) => m.prob >= 0.2).map((m) => m.combo)); }
     for (const fs_ of freeSel(hd, p.items) ?? []) { const it = p.items.find((x) => x.jcd === fs_.jcd && x.rno === fs_.rno); if (it) add(out.free, it, fs_.picks); }
   }
-  for (const o of [out.honS, out.himo, out.honS90, out.honS90all, out.hit18, out.best1, out.free, out.sgg]) for (const d of o.days) { o.total.n += d.n; o.total.hit += d.hit; o.total.inv += d.inv; o.total.ret += d.ret; }
+  for (const o of [out.honS, out.himo, out.honS90, out.honS90all, out.hit18, out.best1, out.free, out.sgg, out.sggPick]) for (const d of o.days) { o.total.n += d.n; o.total.hit += d.hit; o.total.inv += d.inv; o.total.ret += d.ret; }
   // 結果が入っていない過去のレースは裏で取りに行く
   if (missing.length && !recFillBusy) {
     recFillBusy = true;

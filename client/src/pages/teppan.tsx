@@ -24,8 +24,9 @@ type TResp = {
   kata?: { n: number; races: KRace[]; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
 };
 type KRace = Omit<TRace, "picks"> & { picks: string[]; probs?: (number | null)[]; cov?: number; marks?: { lane: number; name: string; cls: string; mark: string }[]; note?: string };
-type SggVenue = { jcd: string; venue: string; grade: string; title: string; day: string; races: (KRace & { entries: { lane: number; name: string; cls: string; mark: string }[]; comment: string })[] };
-type SResp = { hd: string; n: number; createdAt: string | null; venues: SggVenue[]; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
+type SggVenue = { jcd: string; venue: string; grade: string; title: string; day: string; races: (KRace & { entries: { lane: number; name: string; cls: string; mark: string }[]; comment: string; pick?: boolean })[] };
+type RecBlock = { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } };
+type SResp = { hd: string; n: number; createdAt: string | null; venues: SggVenue[]; record: RecBlock; pickRecord?: RecBlock };
 type FResp = { hd: string; n: number; createdAt: string | null; races: KRace[]; yesterday: { hd: string; races: KRace[] } | null; recentHits: ({ hd: string } & KRace)[]; record: { from: string | null; days: RecDay[]; total: { n: number; hit: number; inv: number; ret: number } } };
 
 const UNIT = 10; // 1点1,000円（記録は100円単位）
@@ -227,13 +228,14 @@ function BestSection({ data }: { data: TResp }) {
   );
 }
 
-function KataCard({ r, hd, head = "的中重視" }: { r: KRace; hd: string; head?: string }) {
+function KataCard({ r, hd, head = "的中重視", badge }: { r: KRace; hd: string; head?: string; badge?: string }) {
   const tri = r.result?.trifecta; const left = toM(r.deadline) - nowHm();
   const pay = r.result?.trifectaPay ?? 0; const cost = r.picks.length * 100;
   const pm = r.probs ? Object.fromEntries(r.picks.map((c, i) => [pretty(c), r.probs![i] ?? null])) : undefined;
   return (
     <div className={cn("rounded-2xl border bg-card p-4", r.hit && "border-[hsl(var(--chart-2))]")} data-testid={`kata-${r.jcd}-${r.rno}`}>
       <div className="flex items-baseline gap-2">
+        {badge ? <span className="self-center rounded bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{badge}</span> : null}
         <span className="text-lg font-bold">{r.venue} {r.rno}R</span>
         <span className="num text-sm text-muted-foreground">締切 {r.deadline ?? "—"}</span>
         <span className="ml-auto text-xs">
@@ -422,7 +424,7 @@ function FreeMain() {
 
 function sggText(d: SResp, v: SggVenue): string {
   const L: string[] = [`【${hdLabel(d.hd)} ${v.grade} ${v.venue} ${v.title} ${v.day}】`, "競艇AI 全レース予想（3連単8点・朝に確定）", ""];
-  for (const r of v.races) { L.push(`■${r.rno}R（締切${r.deadline ?? "—"}）`, ...kataLines(r.picks)); if (r.result?.trifecta) L.push(`結果 ${r.result.trifecta}${r.hit ? ` 的中 ${(r.result.trifectaPay ?? 0).toLocaleString()}円` : " 不的中"}`); L.push(""); }
+  for (const r of v.races) { L.push(`■${r.rno}R（締切${r.deadline ?? "—"}）${r.pick ? "【厳選】" : ""}`, ...kataLines(r.picks)); if (r.result?.trifecta) L.push(`結果 ${r.result.trifecta}${r.hit ? ` 的中 ${(r.result.trifectaPay ?? 0).toLocaleString()}円` : " 不的中"}`); L.push(""); }
   L.push("※舟券の購入はご自身の判断でお願いします。");
   return L.join("\n");
 }
@@ -434,8 +436,22 @@ function SggMain() {
       <section>
         <div className="text-xs font-semibold text-primary">SG・G1開催日だけ</div>
         <h1 className="mt-1 text-2xl font-bold leading-snug">SG・G1 全レース予想</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">SG・G1の開催がある日は、その場の全レースのAI予想を載せます。買い目は3連単8点（本線3点・抑え5点）で、朝に確定し、あとから変えません。</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">SG・G1の開催がある日は、その場の全レースのAI予想を載せます。買い目は3連単8点（本線3点・抑え5点）で、朝に確定し、あとから変えません。その日のSG・G1の中でAIが特に固いと見た3レースには「厳選」の印を付けています。</p>
       </section>
+      {data && data.venues.some((v) => v.races.some((r) => r.pick)) ? (
+        <section className="rounded-2xl border border-amber-500/60 bg-amber-500/5 p-4" data-testid="sgg-picks">
+          <div className="flex items-center gap-2"><span className="rounded bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white">厳選</span><span className="text-sm font-bold">本日の厳選3レース</span></div>
+          <div className="mt-2 divide-y">
+            {data.venues.flatMap((v) => v.races.filter((r) => r.pick).map((r) => (
+              <a key={`${v.jcd}-${r.rno}`} href={`#sgg-${v.jcd}-${r.rno}`} onClick={(e) => { e.preventDefault(); document.getElementById(`sgg-${v.jcd}-${r.rno}`)?.scrollIntoView({ behavior: "smooth" }); }} className="flex items-center gap-2 py-2 text-sm">
+                <span className="font-semibold">{v.venue} {r.rno}R</span><span className="num text-xs text-muted-foreground">締切 {r.deadline ?? "—"}</span>
+                <span className="ml-auto text-xs">{r.result?.trifecta ? (r.hit ? <span className="font-bold text-[hsl(var(--chart-2))]">的中 {yen(r.result.trifectaPay ?? 0)}</span> : <span className="text-muted-foreground">不的中（{r.result.trifecta}）</span>) : r.cov != null ? <span className="text-muted-foreground">当たる見込み <span className="num font-semibold text-foreground">{Math.round(r.cov * 100)}%</span></span> : null}</span>
+              </a>
+            )))}
+          </div>
+          {data.pickRecord && data.pickRecord.total.n > 0 ? <div className="mt-2 border-t pt-2 text-xs text-muted-foreground">厳選のこれまで：<span className="num font-semibold text-foreground">{data.pickRecord.total.hit}/{data.pickRecord.total.n}レース的中（{pctI(data.pickRecord.total.hit, data.pickRecord.total.n)}）</span>・回収率 <span className="num font-semibold text-foreground">{pctI(data.pickRecord.total.ret, data.pickRecord.total.inv)}</span></div> : null}
+        </section>
+      ) : null}
       {isLoading ? <Skeleton className="h-40 w-full rounded-2xl" /> : !data || data.venues.length === 0 ? (
         <div className="rounded-2xl border bg-card p-6 text-center text-sm text-muted-foreground">本日（{data ? hdLabel(data.hd) : ""}）はSG・G1の開催がありません。</div>
       ) : data.venues.map((v) => (
@@ -443,11 +459,11 @@ function SggMain() {
           <div className="rounded-2xl border bg-card p-4">
             <div className="flex items-center gap-2"><span className={cn("rounded px-1.5 py-0.5 text-xs font-bold text-white", v.grade.startsWith("SG") ? "bg-[hsl(var(--chart-5,0_70%_50%))]" : "bg-primary")}>{v.grade}</span><span className="text-lg font-bold">{v.venue}</span><span className="text-xs text-muted-foreground">{v.day}</span></div>
             <div className="mt-1 text-sm font-semibold">{v.title}</div>
-            <div className="mt-2 flex flex-wrap gap-1.5">{v.races.map((r) => <a key={r.rno} href={`#sgg-${v.jcd}-${r.rno}`} onClick={(e) => { e.preventDefault(); document.getElementById(`sgg-${v.jcd}-${r.rno}`)?.scrollIntoView({ behavior: "smooth" }); }} className={cn("num rounded-md border px-2 py-1 text-xs font-semibold", r.hit ? "border-[hsl(var(--chart-2))] text-[hsl(var(--chart-2))]" : r.result ? "text-muted-foreground" : "")}>{r.rno}R</a>)}</div>
+            <div className="mt-2 flex flex-wrap gap-1.5">{v.races.map((r) => <a key={r.rno} href={`#sgg-${v.jcd}-${r.rno}`} onClick={(e) => { e.preventDefault(); document.getElementById(`sgg-${v.jcd}-${r.rno}`)?.scrollIntoView({ behavior: "smooth" }); }} className={cn("num rounded-md border px-2 py-1 text-xs font-semibold", r.pick && "border-amber-500 bg-amber-500/10", r.hit ? "border-[hsl(var(--chart-2))] text-[hsl(var(--chart-2))]" : r.result ? "text-muted-foreground" : "")}>{r.rno}R{r.pick ? <span className="ml-0.5 text-[10px] font-bold text-amber-600">厳選</span> : null}</a>)}</div>
             <div className="mt-3 flex items-center gap-2 text-xs"><span className="text-muted-foreground">{v.races.filter((r) => r.result).length ? `本日 ${v.races.filter((r) => r.hit).length}/${v.races.filter((r) => r.result).length}レース的中` : "全レースまとめてコピー"}</span><span className="ml-auto"><CopyBtn text={sggText(data, v)} label="全レースをコピー" /></span></div>
           </div>
           {v.races.length === 0 ? <div className="rounded-2xl border bg-card p-6 text-center text-sm text-muted-foreground">予想は朝5時ごろに出ます。</div> : v.races.map((r) => (
-            <div key={r.rno} id={`sgg-${v.jcd}-${r.rno}`} className="scroll-mt-28"><KataCard r={{ ...r, marks: r.entries, note: r.comment }} hd={data.hd} head={`${v.grade} ${v.venue}`} /></div>
+            <div key={r.rno} id={`sgg-${v.jcd}-${r.rno}`} className="scroll-mt-28"><KataCard r={{ ...r, marks: r.entries, note: r.comment }} hd={data.hd} head={`${r.pick ? "厳選 " : ""}${v.grade} ${v.venue}`} badge={r.pick ? "厳選" : undefined} /></div>
           ))}
         </section>
       ))}
@@ -464,7 +480,19 @@ function SggMain() {
             <MonthTable days={data!.record.days} unit={1} label="月ごとの成績（1点100円）" />
           </>
         )}
-        <p className="text-[11px] leading-relaxed text-muted-foreground">SG・G1の全レースを、同じ決め方（朝のAIの確率が高い順に8点）で数えています。成績は、朝のAIの予想をさかのぼって数えたものも含みます。過去の成績は今後の的中を約束するものではありません。</p>
+        {data?.pickRecord && data.pickRecord.total.n > 0 ? (() => { const pt = data.pickRecord!.total; const pr = pt.inv ? pt.ret / pt.inv : 0; return (
+          <div className="space-y-2 pt-2">
+            <div className="flex items-center gap-2"><span className="rounded bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white">厳選</span><span className="text-sm font-bold">厳選3レースだけの成績</span></div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Stat label="的中率" value={pctI(pt.hit, pt.n)} tone="good" sub={`${pt.hit}/${pt.n}レース`} />
+              <Stat label="回収率" value={`${Math.round(pr * 100)}%`} tone={pr >= 1 ? "good" : "bad"} />
+              <Stat label="収支" value={`${pt.ret - pt.inv >= 0 ? "+" : ""}${yen(pt.ret - pt.inv)}`} tone={pt.ret - pt.inv >= 0 ? "good" : "bad"} sub="1点100円" />
+              <Stat label="購入 / 払戻" value={yen(pt.inv)} sub={`払戻 ${yen(pt.ret)}`} />
+            </div>
+            <MonthTable days={data.pickRecord!.days} unit={1} label="厳選の月ごとの成績（1点100円）" />
+          </div>
+        ); })() : null}
+        <p className="text-[11px] leading-relaxed text-muted-foreground">上の段はSG・G1の全レース、下の段は厳選3レースだけを、同じ決め方（朝のAIの確率が高い順に8点）で数えています。成績は、朝のAIの予想をさかのぼって数えたものも含みます。過去の成績は今後の的中を約束するものではありません。</p>
       </section>
     </>
   );
