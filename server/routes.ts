@@ -8,6 +8,7 @@ import * as B from "./boatrace";
 import { analyze, jstNowMin, toMin, type Analysis } from "./model";
 import { oriTick, getAshi, getVenueAshi, ORI_V } from "./oriten";
 import { manshuTick, manshuResp, putMorningP, getMorningP, setManPlanSource } from "./manshu";
+import { chumanTick, chumanResp, setCmPlanSource } from "./chuman";
 import { head2Tick, head2Resp, setPfSource, head2Retro, setPlanSource, isHead2Race, loadH2 } from "./head2";
 setInterval(() => B.runBg(oriTick).catch(() => {}), 3 * 60_000);
 setTimeout(() => B.runBg(oriTick).catch(() => {}), 20_000);
@@ -291,6 +292,8 @@ setPlanSource((hd) => { const p = loadPlan(hd); if (!p) return null; return p.it
 setManPlanSource((hd) => { const p = loadPlan(hd); if (!p) return null; return p.items.map((it) => ({ jcd: it.jcd, venue: it.venue, rno: it.rno, deadline: it.deadline, addedAt: it.addedAt })); });
 setInterval(() => B.runBg(head2Tick).catch(() => {}), 2 * 60_000);
 setInterval(() => B.runBg(manshuTick).catch(() => {}), 2 * 60_000);
+setCmPlanSource((hd) => { const p = loadPlan(hd); if (!p) return null; return p.items.map((it) => ({ jcd: it.jcd, venue: it.venue, rno: it.rno, deadline: it.deadline })); });
+setInterval(() => B.runBg(chumanTick).catch(() => {}), 60_000);
 setTimeout(() => B.runBg(tenjiTick).catch(() => {}), 5_000);
 function tenjiAll() {
   const out: { races: number; win: number; wins: Record<string, number> } = { races: 0, win: 0, wins: {} };
@@ -880,6 +883,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/manshu", (req, res) => { try { res.json(manshuResp(String(req.query.hd || B.todayHd()))); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/head2", (req, res) => { try { B.runBg(() => head2Retro(String(req.query.hd || B.todayHd()))).catch(() => {}); res.json(head2Resp(String(req.query.hd || B.todayHd()))); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/sgg", async (_req, res) => { try { res.json(await sgg()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
+  app.get("/api/chuman", (_req, res) => { try { res.json(chumanResp()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/free", (_req, res) => { try { res.json(free()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/teppan", (_req, res) => { try { res.json(teppan()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });
   app.get("/api/records", (_req, res) => { try { res.json(records()); } catch (e: any) { res.status(500).json({ message: e?.message }); } });

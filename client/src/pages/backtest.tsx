@@ -40,6 +40,48 @@ function ManshuSumView({ m }: { m: ManshuSum }) {
     </section>
   );
 }
+type CmBuy = { combo: string; odds: number; p: number; kind: "chu" | "man" };
+type CmResp = { hd: string; judged: number; todaySel: number; maxPay: number; total: { n: number; hit: number; inv: number; ret: number; man: number }; days: { hd: string; n: number; hit: number; inv: number; ret: number; man: number }[]; recent: { hd: string; jcd: string; venue: string; rno: number; heads: number[]; buy: CmBuy[]; result?: { trifecta: string | null; trifectaPay: number | null } | null }[] };
+function ChumanView() {
+  const { data } = useQuery<CmResp>({ queryKey: ["/api/chuman"], refetchInterval: 120_000 });
+  const t = data?.total; const pct0 = (x: number) => `${Math.round(x * 100)}%`; const md = (d: string) => `${parseInt(d.slice(4, 6))}/${parseInt(d.slice(6, 8))}`;
+  const months: Record<string, { n: number; hit: number; inv: number; ret: number }> = {};
+  for (const d of data?.days ?? []) { const k = d.hd.slice(0, 6); const m = (months[k] ??= { n: 0, hit: 0, inv: 0, ret: 0 }); m.n += d.n; m.hit += d.hit; m.inv += d.inv; m.ret += d.ret; }
+  return (
+    <section className="rounded-xl border bg-card p-4" data-testid="card-chuman">
+      <div className="flex items-baseline gap-2"><span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-600 dark:text-amber-400">記録だけ</span><h2 className="font-bold">中穴15点＋万舟5点</h2></div>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">1号艇の1着確率がAIで60〜70%のレースが対象です。頭はAIの1着確率の上位2艇で、締切5分前のオッズで10倍以上の目を15点、100倍以上の目を5点買います。1日3レースまでです。公開ページには出さず、本番の成績だけを記録します。過去の同じ決め方では、330レースで回収92%（最大配当を除くと89%）、的中58%でした（10/1〜11/10は76%、11/11〜12/16は72%）。</p>
+      {!data ? <Skeleton className="mt-3 h-20 rounded-lg" /> : t && t.n > 0 ? (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Box label="レース数" value={`${t.n}`} />
+            <Box label="的中率" value={`${pct0(t.hit / t.n)}（${t.hit}）`} />
+            <Box label="回収率" value={pct0(t.ret / t.inv)} />
+            <Box label="最大配当を除く" value={pct0((t.ret - data.maxPay) / t.inv)} />
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">{data.days[0] ? `${md(data.days[0].hd)}から` : ""}・1点100円・万舟の的中 {t.man}回・収支 {(t.ret - t.inv >= 0 ? "+" : "") + (t.ret - t.inv).toLocaleString()}円</p>
+          <table className="mt-3 w-full text-sm">
+            <thead className="text-[11px] text-muted-foreground"><tr className="border-b"><th className="pb-1 text-left font-medium">月</th><th className="pb-1 text-right font-medium">レース</th><th className="pb-1 text-right font-medium">的中率</th><th className="pb-1 text-right font-medium">回収率</th></tr></thead>
+            <tbody>{Object.entries(months).sort().map(([k, m]) => (
+              <tr key={k} className="border-b border-border/60 last:border-0"><td className="py-1">{parseInt(k.slice(4))}月</td><td className="num py-1 text-right text-xs">{m.n}</td><td className="num py-1 text-right text-xs">{pct0(m.hit / m.n)}</td><td className={cn("num py-1 text-right font-semibold", m.ret >= m.inv && "text-[hsl(var(--chart-2))]")}>{pct0(m.ret / m.inv)}</td></tr>
+            ))}</tbody>
+          </table>
+          <div className="mt-3 divide-y rounded-lg border">
+            {data.recent.map((x) => { const b = x.buy.find((b) => b.combo === x.result?.trifecta); return (
+              <div key={`${x.hd}-${x.jcd}-${x.rno}`} className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                <span className="num w-10 text-muted-foreground">{md(x.hd)}</span><span className="font-semibold">{x.venue} {x.rno}R</span><span className="text-muted-foreground">頭{x.heads.join("・")}</span>
+                <span className="num ml-auto">{x.result?.trifecta}</span>
+                <span className={cn("num w-20 text-right font-semibold", b ? "text-[hsl(var(--chart-2))]" : "text-muted-foreground")}>{b ? `${b.kind === "man" ? "万舟 " : ""}${(x.result?.trifectaPay ?? 0).toLocaleString()}円` : "はずれ"}</span>
+              </div>); })}
+          </div>
+        </>
+      ) : (
+        <p className="mt-3 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">まだ記録はありません。締切5分前に判定し、レースが終わったものから数えます。</p>
+      )}
+      {data ? <p className="mt-2 text-[11px] text-muted-foreground">本日（{md(data.hd)}）はここまで{data.judged}レースを判定し、対象は{data.todaySel}レースです。</p> : null}
+    </section>
+  );
+}
 type EvRes = { bets: number; roi: number; hit: number; lo: number; hi: number };
 type EvChoice = { races: number; from_: string; to: string; split: string; rules: { key: string; label: string; A: EvRes; B: EvRes; all: EvRes }[] };
 type LiveR = Record<string, { bets: number; roi: number | null; hits: number }>;
@@ -153,6 +195,7 @@ export default function BacktestPage() {
             <h2 className="mb-1 font-bold">結論</h2>
             <p>1着・2着・3着を順番に予測するAIに改良し、オッズと組み合わせた予想は確定オッズをわずかに上回る精度になりました。回収率では、AIの本命はどの券種でも1番人気より高く、単勝で約93%、本命が1号艇以外の単勝で約97%でした（1番人気を買い続けた場合は約75%）。AIの本命をそのまま買う方法では100%を超えていません。一方、AIの確率に比べてオッズが高すぎる買い目（オッズのゆがみ）だけを買うと確定オッズでは100%を大きく超えましたが、購入時点のオッズで再現するかは記録して検証中です。</p>
           </section>
+          <ChumanView />
           <Headline s={data.oos} />
           <SectionView s={data.oos} />
           {data.manshu && <ManshuSumView m={data.manshu} />}
